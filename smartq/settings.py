@@ -59,7 +59,10 @@ else:
          'PORT': os.getenv('DB_PORT', '4000'),
         'OPTIONS': {
             'connect_timeout': 10,
-            'ssl': {},
+            'ssl': {
+                'ca': '/etc/ssl/certs/ca-certificates.crt',
+                'check_hostname': True,
+            },
         },      
     }
 }
