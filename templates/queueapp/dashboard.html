@@ -1,0 +1,707 @@
+
+{% extends "base.html" %}
+{% block title %}Student Dashboard | SmartQ{% endblock %}
+
+{% block content %}
+
+<!-- PAGE HEADER -->
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+  <div>
+    <span class="eyebrow">STUDENT PORTAL</span>
+    <h2 class="fw-bold mb-0">Student queue dashboard</h2>
+  </div>
+
+  <span class="small text-muted">
+    <span class="live-dot"></span>
+    Live updates every 3 seconds
+  </span>
+</div>
+
+<!-- LIVE TOKEN NOTIFICATION -->
+<div id="token-notification"
+     class="alert alert-success shadow-sm mb-4"
+     style="display:none;"
+     role="alert">
+
+  <div class="d-flex justify-content-between align-items-start gap-2">
+    <div>
+      <h5 class="fw-bold mb-1" id="notification-title">
+        🔔 Your token is being served!
+      </h5>
+
+      <p class="mb-0" id="notification-message">
+        Please proceed to the office counter.
+      </p>
+    </div>
+
+    <button type="button"
+            class="btn-close"
+            aria-label="Close notification"
+            onclick="hideTokenNotification()">
+    </button>
+  </div>
+</div>
+
+<!-- QUEUE STATISTICS -->
+<div class="row g-3 mb-4">
+
+  <div class="col-md-4">
+    <div class="stat-card">
+      <span class="text-muted">Now serving</span>
+      <div class="stat-number" id="serving-number">
+        {% if serving %}
+          {{ serving.display_number }}
+        {% else %}
+          —
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="col-md-4">
+    <div class="stat-card">
+      <span class="text-muted">Students waiting</span>
+      <div class="stat-number" id="waiting-count">
+        {{ waiting_count }}
+      </div>
+    </div>
+  </div>
+
+  <div class="col-md-4">
+    <div class="stat-card">
+      <span class="text-muted">Last updated</span>
+      <div class="stat-number fs-4" id="updated-time">—</div>
+    </div>
+  </div>
+
+</div>
+
+<!-- MAIN DASHBOARD -->
+<div class="row g-4">
+
+  <!-- GENERATE TOKEN -->
+  <div class="col-lg-5">
+    <div class="panel h-100">
+
+      <h4 class="fw-bold">Get a new token</h4>
+
+      <p class="text-muted small">
+        No login or signup required.
+        Your token is linked to this browser.
+      </p>
+
+      <form method="post" action="{% url 'create_token' %}">
+        {% csrf_token %}
+
+        <label class="form-label">College-office service</label>
+
+        <select name="service" class="form-select mb-3" required>
+          <option value="">Select service</option>
+
+          {% for value,label in service_choices %}
+          <option value="{{ value }}">{{ label }}</option>
+          {% endfor %}
+        </select>
+
+        <label class="form-label">Details (optional)</label>
+
+        <input
+          name="description"
+          class="form-control mb-3"
+          maxlength="250"
+          placeholder="e.g. Urgent document request">
+
+        <div class="form-text mb-3">
+          Urgent, emergency, accessibility or disability requests
+          are flagged HIGH priority.
+        </div>
+
+        <button class="btn btn-primary w-100">
+          Generate my token
+        </button>
+      </form>
+
+    </div>
+  </div>
+
+  <!-- MY LIVE TOKEN -->
+  <div class="col-lg-7">
+    <div class="panel h-100">
+
+      <h4 class="fw-bold">My live token</h4>
+
+      <div id="my-token-panel">
+
+        {% if active %}
+
+        <div class="token-display">
+          <span class="text-muted">YOUR TOKEN</span>
+
+          <div class="display-3 fw-bold">
+            {{ active.display_number }}
+          </div>
+
+          <span class="badge
+            {% if active.status == 'SERVING' %}
+              text-bg-primary
+            {% elif active.status == 'COMPLETED' %}
+              text-bg-success
+            {% elif active.status == 'CANCELLED' %}
+              text-bg-secondary
+            {% elif active.priority == 'HIGH' %}
+              text-bg-danger
+            {% else %}
+              text-bg-warning
+            {% endif %}">
+            {{ active.get_status_display }}
+          </span>
+
+        </div>
+
+        {% else %}
+
+        <div class="empty-state">
+          You don't have an active token.
+          Generate one to join the queue.
+        </div>
+
+        {% endif %}
+
+      </div>
+
+      <!-- WAITING ESTIMATION -->
+      <div class="row mt-3 g-2">
+
+        <div class="col-6">
+          <div class="mini-stat">
+            <span>People ahead</span>
+            <strong id="people-ahead">—</strong>
+          </div>
+        </div>
+
+        <div class="col-6">
+          <div class="mini-stat">
+            <span>Estimated wait</span>
+            <strong>
+              <span id="estimated-minutes">—</span> min
+            </strong>
+          </div>
+        </div>
+
+      </div>
+
+      <p class="small text-muted mt-3 mb-0">
+        Estimated wait is calculated using service-specific average
+        processing times based on completed tokens. Default estimates
+        are used when historical data is insufficient.
+      </p>
+
+    </div>
+  </div>
+
+</div>
+
+<!-- TOKEN HISTORY -->
+<div class="panel mt-4">
+
+  <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+    <h4 class="fw-bold mb-0">My tokens today</h4>
+
+    <span class="small text-muted">
+      Only tokens from this browser session
+    </span>
+  </div>
+
+  <div class="table-responsive">
+
+    <table class="table align-middle">
+
+      <thead>
+        <tr>
+          <th>Token</th>
+          <th>Service</th>
+          <th>Status</th>
+          <th>Priority</th>
+          <th>Time</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+
+      <tbody>
+
+        {% for token in my_tokens %}
+
+        <tr>
+          <td class="fw-bold">{{ token.display_number }}</td>
+
+          <td>{{ token.service }}</td>
+
+          <td>
+            <span class="badge
+              {% if token.status == 'COMPLETED' %}
+                text-bg-success
+              {% elif token.status == 'CANCELLED' %}
+                text-bg-secondary
+              {% elif token.status == 'SERVING' %}
+                text-bg-primary
+              {% else %}
+                text-bg-warning
+              {% endif %}">
+              {{ token.get_status_display }}
+            </span>
+          </td>
+
+          <td>
+            {% if token.priority == "HIGH" %}
+              <span class="badge text-bg-danger">HIGH</span>
+            {% else %}
+              <span class="badge text-bg-secondary">NORMAL</span>
+            {% endif %}
+          </td>
+
+          <td>{{ token.created_at|date:"h:i A" }}</td>
+
+          <td>
+            {% if token.status == "WAITING" %}
+            <form method="post" action="{% url 'cancel_token' token.id %}">
+              {% csrf_token %}
+
+              <button class="btn btn-sm btn-outline-danger"
+                onclick="return confirm('Cancel {{ token.display_number }}?')">
+                Cancel
+              </button>
+            </form>
+            {% else %}
+              —
+            {% endif %}
+          </td>
+        </tr>
+
+        {% empty %}
+
+        <tr>
+          <td colspan="6">
+            <div class="empty-state">
+              No tokens generated today.
+            </div>
+          </td>
+        </tr>
+
+        {% endfor %}
+
+      </tbody>
+    </table>
+
+  </div>
+</div>
+
+{% endblock %}
+
+
+{% block scripts %}
+
+<script>
+
+const statusUrl = "{% url 'queue_status_api' %}";
+
+// INITIAL TOKEN STATUS
+let lastTokenId = "{{ active.id|default:'' }}";
+let lastTokenStatus = "{{ active.status|default:'' }}";
+
+
+// SHOW NOTIFICATION
+function showTokenNotification(token, status) {
+
+  const notification =
+    document.getElementById("token-notification");
+
+  const title =
+    document.getElementById("notification-title");
+
+  const message =
+    document.getElementById("notification-message");
+
+  if (status === "SERVING") {
+
+    title.textContent = "🔔 Your token is being served!";
+
+    message.textContent =
+      `Your token ${token.token} is now being served. Please proceed to the office counter.`;
+
+    notification.className =
+      "alert alert-primary shadow-sm mb-4";
+
+  } else if (status === "COMPLETED") {
+
+    title.textContent = "✅ Your service is completed!";
+
+    message.textContent =
+      `Your token ${token.token} has been completed. Thank you!`;
+
+    notification.className =
+      "alert alert-success shadow-sm mb-4";
+
+  } else if (status === "CANCELLED") {
+
+    title.textContent = "❌ Your token has been cancelled.";
+
+    message.textContent =
+      `Your token ${token.token} has been cancelled.`;
+
+    notification.className =
+      "alert alert-secondary shadow-sm mb-4";
+
+  }
+
+  notification.style.display = "block";
+
+  // NOTIFICATION SOUND
+  try {
+
+    const AudioContext =
+      window.AudioContext || window.webkitAudioContext;
+
+    if (AudioContext) {
+
+      const audio = new AudioContext();
+
+      const oscillator = audio.createOscillator();
+
+      const gain = audio.createGain();
+
+      oscillator.connect(gain);
+      gain.connect(audio.destination);
+
+      oscillator.frequency.value = 800;
+      gain.gain.value = 0.15;
+
+      oscillator.start();
+
+      oscillator.stop(audio.currentTime + 0.3);
+
+      oscillator.onended = () => audio.close();
+
+    }
+
+  } catch (error) {
+
+    console.log("Notification sound unavailable:", error);
+
+  }
+
+}
+
+
+// HIDE NOTIFICATION
+function hideTokenNotification() {
+
+  document.getElementById("token-notification")
+    .style.display = "none";
+
+}
+
+
+// LIVE QUEUE REFRESH
+async function refreshQueue() {
+
+  try {
+
+    const response = await fetch(statusUrl, {
+      headers: {
+        "X-Requested-With": "XMLHttpRequest"
+      },
+      cache: "no-store"
+    });
+
+    if (!response.ok) {
+      throw new Error("Queue status request failed");
+    }
+
+    const data = await response.json();
+
+
+    // DETECT TOKEN STATUS CHANGES
+    if (data.my_token) {
+
+      const currentToken = data.my_token;
+
+      const currentTokenId = String(currentToken.id);
+
+      const currentStatus = currentToken.raw_status;
+
+      const previousStatus =
+        currentTokenId === String(lastTokenId)
+          ? lastTokenStatus
+          : "";
+
+      const notificationKey =
+        `smartq_notified_${currentTokenId}_${currentStatus}`;
+
+      const alreadyNotified =
+        sessionStorage.getItem(notificationKey);
+
+      let shouldNotify = false;
+
+      if (
+        currentStatus === "SERVING" &&
+        (previousStatus === "WAITING" || previousStatus === "")
+      ) {
+        shouldNotify = true;
+      }
+
+      if (
+        currentStatus === "COMPLETED" &&
+        previousStatus === "SERVING"
+      ) {
+        shouldNotify = true;
+      }
+
+      if (
+        currentStatus === "CANCELLED" &&
+        previousStatus === "WAITING"
+      ) {
+        shouldNotify = true;
+      }
+
+      if (shouldNotify && !alreadyNotified) {
+
+        showTokenNotification(currentToken, currentStatus);
+
+        sessionStorage.setItem(notificationKey, "true");
+
+      }
+
+      lastTokenId = currentTokenId;
+
+      lastTokenStatus = currentStatus;
+
+    } else {
+
+      lastTokenId = "";
+
+      lastTokenStatus = "";
+
+    }
+
+
+    // UPDATE QUEUE STATISTICS
+    document.getElementById("serving-number").textContent =
+      data.serving || "—";
+
+    document.getElementById("waiting-count").textContent =
+      data.waiting_count;
+
+    document.getElementById("updated-time").textContent =
+      data.updated;
+
+
+    // UPDATE MY TOKEN PANEL
+    const panel =
+      document.getElementById("my-token-panel");
+
+    if (data.my_token) {
+
+      const token = data.my_token;
+
+      document.getElementById("people-ahead").textContent =
+        token.people_ahead;
+
+      document.getElementById("estimated-minutes").textContent =
+        token.estimated_minutes;
+
+      const badge =
+        token.raw_status === "SERVING"
+          ? "text-bg-primary"
+          : token.raw_status === "COMPLETED"
+            ? "text-bg-success"
+            : token.raw_status === "CANCELLED"
+              ? "text-bg-secondary"
+              : token.priority === "HIGH"
+                ? "text-bg-danger"
+                : "text-bg-warning";
+
+
+      const statusMessage =
+        token.raw_status === "COMPLETED"
+          ? '<div class="alert alert-success mt-3 mb-0">Your service has been completed. Thank you!</div>'
+          : token.raw_status === "CANCELLED"
+            ? '<div class="alert alert-secondary mt-3 mb-0">Your token has been cancelled.</div>'
+            : token.raw_status === "SERVING"
+              ? '<div class="alert alert-primary mt-3 mb-0">Please proceed to the office counter.</div>'
+              : "";
+
+
+      panel.innerHTML = `
+        <div class="token-display">
+
+          <span class="text-muted">YOUR TOKEN</span>
+
+          <div class="display-3 fw-bold">
+            ${token.token}
+          </div>
+
+          <span class="badge ${badge}">
+            ${token.status}
+          </span>
+
+          <div class="small text-muted mt-2">
+            ${token.service}
+          </div>
+
+          ${statusMessage}
+
+          ${
+            token.can_cancel
+              ? `
+                <form method="post"
+                  action="/token/${token.id}/cancel/"
+                  class="mt-3">
+
+                  <input type="hidden"
+                    name="csrfmiddlewaretoken"
+                    value="${document.querySelector('[name=csrfmiddlewaretoken]').value}">
+
+                  <button class="btn btn-outline-danger btn-sm"
+                    onclick="return confirm('Cancel ${token.token}?')">
+
+                    Cancel token
+
+                  </button>
+
+                </form>
+              `
+              : ""
+          }
+
+        </div>
+      `;
+
+    } else {
+
+      document.getElementById("people-ahead").textContent = "—";
+
+      document.getElementById("estimated-minutes").textContent = "—";
+
+      panel.innerHTML = `
+        <div class="empty-state">
+          You do not have a token today.
+          Generate one to join the queue.
+        </div>
+      `;
+
+    }
+
+
+    // UPDATE TOKEN HISTORY
+    const historyBody =
+      document.querySelector(".panel table tbody");
+
+    if (historyBody && Array.isArray(data.my_tokens)) {
+
+      if (!data.my_tokens.length) {
+
+        historyBody.innerHTML = `
+          <tr>
+            <td colspan="6">
+              <div class="empty-state">
+                No tokens generated today.
+              </div>
+            </td>
+          </tr>
+        `;
+
+      } else {
+
+        const csrf =
+          document.querySelector('[name=csrfmiddlewaretoken]')?.value || "";
+
+        historyBody.innerHTML = data.my_tokens.map(item => {
+
+          const statusClass =
+            item.raw_status === "COMPLETED"
+              ? "text-bg-success"
+              : item.raw_status === "CANCELLED"
+                ? "text-bg-secondary"
+                : item.raw_status === "SERVING"
+                  ? "text-bg-primary"
+                  : "text-bg-warning";
+
+          const priorityClass =
+            item.priority === "HIGH"
+              ? "text-bg-danger"
+              : "text-bg-secondary";
+
+          const action = item.can_cancel
+            ? `
+              <form method="post"
+                action="/token/${item.id}/cancel/">
+
+                <input type="hidden"
+                  name="csrfmiddlewaretoken"
+                  value="${csrf}">
+
+                <button class="btn btn-sm btn-outline-danger"
+                  onclick="return confirm('Cancel ${item.token}?')">
+
+                  Cancel
+
+                </button>
+
+              </form>
+            `
+            : "—";
+
+          return `
+            <tr>
+
+              <td class="fw-bold">${item.token}</td>
+
+              <td>${item.service}</td>
+
+              <td>
+                <span class="badge ${statusClass}">
+                  ${item.status}
+                </span>
+              </td>
+
+              <td>
+                <span class="badge ${priorityClass}">
+                  ${item.priority}
+                </span>
+              </td>
+
+              <td>${item.created}</td>
+
+              <td>${action}</td>
+
+            </tr>
+          `;
+
+        }).join("");
+
+      }
+
+    }
+
+  } catch (error) {
+
+    console.warn(
+      "[SMARTQ] Live student queue refresh failed:",
+      error
+    );
+
+  }
+
+}
+
+
+// INITIAL REFRESH
+refreshQueue();
+
+
+// AUTOMATIC REFRESH EVERY 3 SECONDS
+setInterval(refreshQueue, 3000);
+
+</script>
+
+{% endblock %}

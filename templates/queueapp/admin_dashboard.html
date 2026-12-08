@@ -1,0 +1,821 @@
+
+{% extends "base.html" %}
+{% block title %}Office Dashboard | SmartQ{% endblock %}
+
+{% block content %}
+
+<!-- PAGE HEADER -->
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+  <div>
+    <span class="eyebrow">OFFICE CONTROL PANEL · SMARTQ ANALYTICS</span>
+    <h2 class="fw-bold mb-0">Queue Management Dashboard</h2>
+    <p class="text-muted mb-0">Live queue monitoring and performance insights</p>
+  </div>
+
+  <div class="d-flex gap-2 flex-wrap">
+    <a class="btn btn-outline-primary" href="{% url 'export_csv' %}">
+      Export daily CSV
+    </a>
+
+    <form method="post" action="{% url 'call_next' %}">
+      {% csrf_token %}
+      <button class="btn btn-primary btn-lg">
+        Call next token →
+      </button>
+    </form>
+  </div>
+</div>
+
+<!-- CURRENTLY SERVING -->
+<div class="serving-banner mb-4">
+  <div>
+    <span class="small text-uppercase opacity-75">Currently serving</span>
+    <div class="display-5 fw-bold" id="admin-serving">
+      {% if serving_token %}
+        {{ serving_token.display_number }}
+      {% else %}
+        No active token
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="text-end">
+    <span class="small opacity-75">Next token selection</span>
+    <div class="fw-semibold">HIGH priority first · FIFO</div>
+  </div>
+</div>
+
+<!-- QUEUE STATISTICS -->
+<h5 class="fw-bold mb-3">Queue Overview</h5>
+
+<div class="row g-3 mb-4">
+  {% for key,value in stats.items %}
+  <div class="col-6 col-lg">
+    <div class="stat-card h-100">
+      <span class="text-muted text-capitalize">{{ key }}</span>
+      <div class="stat-number" id="stat-{{ key }}">{{ value }}</div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+
+<!-- PERFORMANCE KPI CARDS -->
+<h5 class="fw-bold mb-3">Performance Insights</h5>
+
+<div class="row g-3 mb-4">
+
+  <div class="col-6 col-lg-3">
+    <div class="mini-stat h-100">
+      <span>Average waiting time</span>
+      <strong id="analytics-average-wait">
+        {{ analytics.average_waiting_minutes }} min
+      </strong>
+      <small class="text-muted">Before being called</small>
+    </div>
+  </div>
+
+  <div class="col-6 col-lg-3">
+    <div class="mini-stat h-100">
+      <span>Completion rate</span>
+      <strong id="analytics-completion">
+        {{ analytics.completion_rate }}%
+      </strong>
+      <small class="text-muted">Today's completed tokens</small>
+    </div>
+  </div>
+
+  <div class="col-6 col-lg-3">
+    <div class="mini-stat h-100">
+      <span>Peak queue hour</span>
+      <strong id="analytics-peak-hour">
+        {{ analytics.peak_hour_label|default:"—" }}
+      </strong>
+      <small class="text-muted">Highest token arrivals</small>
+    </div>
+  </div>
+
+  <div class="col-6 col-lg-3">
+    <div class="mini-stat h-100">
+      <span>Pending tokens</span>
+      <strong id="analytics-pending">{{ analytics.pending }}</strong>
+      <small class="text-muted">Waiting + serving</small>
+    </div>
+  </div>
+
+</div>
+
+<!-- SERVICE INSIGHTS -->
+<h5 class="fw-bold mb-3">Service Insights</h5>
+
+<div class="row g-3 mb-4">
+
+  <div class="col-md-6">
+    <div class="mini-stat h-100">
+      <span>Most requested service</span>
+      <strong id="analytics-most-requested">
+        {{ analytics.most_requested }}
+      </strong>
+    </div>
+  </div>
+
+  <div class="col-md-6">
+    <div class="mini-stat h-100">
+      <span>Least requested service</span>
+      <strong id="analytics-least-requested">
+        {{ analytics.least_requested|default:"—" }}
+      </strong>
+    </div>
+  </div>
+
+  <div class="col-md-6">
+    <div class="mini-stat h-100">
+      <span>Fastest service · Average processing time</span>
+      <strong id="fastest-service">Calculating...</strong>
+    </div>
+  </div>
+
+  <div class="col-md-6">
+    <div class="mini-stat h-100">
+      <span>Slowest service · Average processing time</span>
+      <strong id="slowest-service">Calculating...</strong>
+    </div>
+  </div>
+
+</div>
+
+<!-- ANALYTICS SECTION -->
+<h4 class="fw-bold mb-3">Queue Analytics</h4>
+
+<div class="row g-4 mb-4">
+
+  <!-- HOURLY TREND -->
+  <div class="col-lg-8">
+    <div class="panel h-100">
+      <h5 class="fw-bold">Hourly Queue Trend</h5>
+      <p class="text-muted small">
+        Number of tokens received during different hours today.
+      </p>
+      <canvas id="hourlyChart"></canvas>
+    </div>
+  </div>
+
+  <!-- PRIORITY DISTRIBUTION -->
+  <div class="col-lg-4">
+    <div class="panel h-100">
+      <h5 class="fw-bold">Priority Distribution</h5>
+      <p class="text-muted small">
+        HIGH and NORMAL priority token distribution.
+      </p>
+      <canvas id="priorityChart"></canvas>
+    </div>
+  </div>
+
+  <!-- SERVICE REQUESTS -->
+  <div class="col-lg-6">
+    <div class="panel h-100">
+      <h5 class="fw-bold">Service Category Analysis</h5>
+      <p class="text-muted small">
+        Number of requests received for each service today.
+      </p>
+      <canvas id="categoryChart"></canvas>
+    </div>
+  </div>
+
+  <!-- SERVICE COMPLETION RATE -->
+  <div class="col-lg-6">
+    <div class="panel h-100">
+      <h5 class="fw-bold">Service-wise Completion Rate</h5>
+      <p class="text-muted small">
+        Percentage of tokens completed for each service.
+      </p>
+      <canvas id="completionChart"></canvas>
+    </div>
+  </div>
+
+  <!-- PROCESSING TIME -->
+  <div class="col-12">
+    <div class="panel">
+      <h5 class="fw-bold">Service-wise Average Processing Time</h5>
+      <p class="text-muted small">
+        Average time required to complete each service, based on recent
+        completed tokens. Default estimates are used when there are
+        insufficient records.
+      </p>
+      <canvas id="serviceTimeChart"></canvas>
+    </div>
+  </div>
+
+</div>
+
+<!-- QUEUE TABLE -->
+<div class="panel mb-4">
+
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <h4 class="fw-bold mb-0">Today's Queue</h4>
+
+    <span class="small text-muted">
+      <span class="live-dot"></span>
+      Auto-refresh every 3 seconds
+    </span>
+  </div>
+
+  <!-- FILTERS -->
+  <form method="get" class="row g-2 my-3">
+
+    <div class="col-md-4">
+      <input
+        class="form-control"
+        name="q"
+        value="{{ search_query }}"
+        placeholder="Search token number or student">
+    </div>
+
+    <div class="col-md-3">
+      <select class="form-select" name="service">
+        <option value="">All services</option>
+
+        {% for value,label in service_choices %}
+        <option value="{{ value }}"
+          {% if selected_service == value %}selected{% endif %}>
+          {{ label }}
+        </option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="col-md-3">
+      <select class="form-select" name="status">
+        <option value="">All statuses</option>
+
+        {% for value,label in status_choices %}
+        <option value="{{ value }}"
+          {% if selected_status == value %}selected{% endif %}>
+          {{ label }}
+        </option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="col-md-2 d-grid">
+      <button class="btn btn-outline-primary">Filter</button>
+    </div>
+
+  </form>
+
+  <!-- TABLE -->
+  <div class="table-responsive">
+    <table class="table align-middle">
+
+      <thead>
+        <tr>
+          <th>Token</th>
+          <th>Student</th>
+          <th>Service</th>
+          <th>Time</th>
+          <th>Priority</th>
+          <th>Status</th>
+          <th>Update</th>
+        </tr>
+      </thead>
+
+      <tbody id="queue-rows">
+
+        {% for t in tokens %}
+        <tr>
+          <td class="fw-bold">{{ t.display_number }}</td>
+
+          <td>
+            {{ t.student.first_name|default:t.student.username }}
+          </td>
+
+          <td>{{ t.service }}</td>
+
+          <td>{{ t.created_at|date:"h:i A" }}</td>
+
+          <td>
+            {% if t.priority == "HIGH" %}
+            <span class="badge text-bg-danger">HIGH</span>
+            {% else %}
+            <span class="badge text-bg-secondary">NORMAL</span>
+            {% endif %}
+          </td>
+
+          <td>{{ t.get_status_display }}</td>
+
+          <td>
+            <form method="post"
+              action="{% url 'update_token_status' t.id %}"
+              class="d-flex gap-1">
+
+              {% csrf_token %}
+
+              <select name="status" class="form-select form-select-sm">
+                {% for value,label in status_choices %}
+                <option value="{{ value }}"
+                  {% if t.status == value %}selected{% endif %}>
+                  {{ label }}
+                </option>
+                {% endfor %}
+              </select>
+
+              <select name="priority" class="form-select form-select-sm">
+                <option value="NORMAL"
+                  {% if t.priority == "NORMAL" %}selected{% endif %}>
+                  Normal
+                </option>
+
+                <option value="HIGH"
+                  {% if t.priority == "HIGH" %}selected{% endif %}>
+                  High
+                </option>
+              </select>
+
+              <button class="btn btn-sm btn-outline-primary">Save</button>
+
+            </form>
+          </td>
+        </tr>
+
+        {% empty %}
+        <tr>
+          <td colspan="7">
+            <div class="empty-state">
+              No queue tokens match these filters today.
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% endblock %}
+
+
+{% block scripts %}
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<script>
+
+// INITIAL DATA
+const categoryData = {{ category_data|safe }};
+const initialServiceTimeData = {{ service_time_data|safe }};
+const initialAnalytics = {{ analytics_data|safe }};
+
+
+// HELPER
+function getPriorityCount(data, priority) {
+  const item = (data || []).find(x => x.priority === priority);
+  return item ? item.total : 0;
+}
+
+
+// 1. HOURLY QUEUE TREND
+const hourlyChart = new Chart(
+  document.getElementById("hourlyChart"),
+  {
+    type: "line",
+    data: {
+      labels: initialAnalytics.hourly_data.map(x => x.label),
+      datasets: [{
+        label: "Tokens received",
+        data: initialAnalytics.hourly_data.map(x => x.total),
+        tension: 0.35,
+        fill: true,
+        borderWidth: 2
+      }]
+    },
+    options: {
+      responsive: true,
+      plugins: {
+        legend: { display: false }
+      },
+      scales: {
+        y: {
+          beginAtZero: true,
+          ticks: { precision: 0 }
+        }
+      }
+    }
+  }
+);
+
+
+// 2. PRIORITY DISTRIBUTION
+const priorityChart = new Chart(
+  document.getElementById("priorityChart"),
+  {
+    type: "doughnut",
+    data: {
+      labels: ["HIGH", "NORMAL"],
+      datasets: [{
+        data: [
+          getPriorityCount(initialAnalytics.priority_data, "HIGH"),
+          getPriorityCount(initialAnalytics.priority_data, "NORMAL")
+        ]
+      }]
+    },
+    options: {
+      responsive: true,
+      plugins: {
+        legend: {
+          position: "bottom"
+        }
+      }
+    }
+  }
+);
+
+
+// 3. SERVICE CATEGORY CHART
+const categoryChart = new Chart(
+  document.getElementById("categoryChart"),
+  {
+    type: "bar",
+    data: {
+      labels: categoryData.map(x => x.service),
+      datasets: [{
+        label: "Requests",
+        data: categoryData.map(x => x.total),
+        borderWidth: 1
+      }]
+    },
+    options: {
+      responsive: true,
+      plugins: {
+        legend: { display: false }
+      },
+      scales: {
+        y: {
+          beginAtZero: true,
+          ticks: { precision: 0 }
+        }
+      }
+    }
+  }
+);
+
+
+// 4. SERVICE COMPLETION RATE
+const completionChart = new Chart(
+  document.getElementById("completionChart"),
+  {
+    type: "bar",
+    data: {
+      labels: initialAnalytics.service_performance.map(x => x.service),
+      datasets: [{
+        label: "Completion rate (%)",
+        data: initialAnalytics.service_performance.map(x => x.completion_rate),
+        borderWidth: 1
+      }]
+    },
+    options: {
+      indexAxis: "y",
+      responsive: true,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            label: context => context.parsed.x + "%"
+          }
+        }
+      },
+      scales: {
+        x: {
+          beginAtZero: true,
+          max: 100,
+          ticks: {
+            callback: value => value + "%"
+          }
+        }
+      }
+    }
+  }
+);
+
+
+// 5. SERVICE PROCESSING TIME
+const serviceTimeChart = new Chart(
+  document.getElementById("serviceTimeChart"),
+  {
+    type: "bar",
+    data: {
+      labels: initialServiceTimeData.map(x => x.service),
+      datasets: [{
+        label: "Average processing time (minutes)",
+        data: initialServiceTimeData.map(x => x.minutes),
+        borderWidth: 1
+      }]
+    },
+    options: {
+      responsive: true,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            label: context => context.parsed.y + " minutes"
+          }
+        }
+      },
+      scales: {
+        y: {
+          beginAtZero: true,
+          title: {
+            display: true,
+            text: "Minutes"
+          }
+        }
+      }
+    }
+  }
+);
+
+
+// FASTEST AND SLOWEST SERVICE
+function updateServiceInsights(serviceData) {
+
+  if (!serviceData || !serviceData.length) {
+    document.getElementById("fastest-service").textContent = "No data";
+    document.getElementById("slowest-service").textContent = "No data";
+    return;
+  }
+
+  const sorted = [...serviceData].sort(
+    (a, b) => a.minutes - b.minutes
+  );
+
+  const fastest = sorted[0];
+  const slowest = sorted[sorted.length - 1];
+
+  document.getElementById("fastest-service").textContent =
+    fastest.service + " (" + fastest.minutes + " min)";
+
+  document.getElementById("slowest-service").textContent =
+    slowest.service + " (" + slowest.minutes + " min)";
+}
+
+updateServiceInsights(initialServiceTimeData);
+
+
+// UPDATE ALL ANALYTICS
+function updateAnalytics(analytics) {
+
+  if (!analytics) return;
+
+  document.getElementById("analytics-average-wait").textContent =
+    analytics.average_waiting_minutes + " min";
+
+  document.getElementById("analytics-completion").textContent =
+    analytics.completion_rate + "%";
+
+  document.getElementById("analytics-peak-hour").textContent =
+    analytics.peak_hour_label || "—";
+
+  document.getElementById("analytics-pending").textContent =
+    analytics.pending;
+
+  document.getElementById("analytics-most-requested").textContent =
+    analytics.most_requested || "—";
+
+  document.getElementById("analytics-least-requested").textContent =
+    analytics.least_requested || "—";
+
+
+  // Hourly chart
+  hourlyChart.data.labels =
+    analytics.hourly_data.map(x => x.label);
+
+  hourlyChart.data.datasets[0].data =
+    analytics.hourly_data.map(x => x.total);
+
+  hourlyChart.update();
+
+
+  // Priority chart
+  priorityChart.data.datasets[0].data = [
+    getPriorityCount(analytics.priority_data, "HIGH"),
+    getPriorityCount(analytics.priority_data, "NORMAL")
+  ];
+
+  priorityChart.update();
+
+
+  // Service completion chart
+  completionChart.data.labels =
+    analytics.service_performance.map(x => x.service);
+
+  completionChart.data.datasets[0].data =
+    analytics.service_performance.map(x => x.completion_rate);
+
+  completionChart.update();
+}
+
+
+// HTML ESCAPING
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, char => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  }[char]));
+}
+
+
+// CSRF COOKIE
+function getCookie(name) {
+  const part = document.cookie.split("; ")
+    .find(row => row.startsWith(name + "="));
+
+  return part ? decodeURIComponent(part.split("=")[1]) : "";
+}
+
+
+// LIVE DASHBOARD REFRESH
+async function refreshAdminQueue() {
+
+  try {
+
+    const response = await fetch(
+      "{% url 'admin_queue_api' %}" + window.location.search
+    );
+
+    if (!response.ok) {
+      throw new Error("Admin queue refresh failed");
+    }
+
+    const data = await response.json();
+
+
+    // CURRENTLY SERVING
+    document.getElementById("admin-serving").textContent =
+      data.serving || "No active token";
+
+
+    // QUEUE STATISTICS
+    Object.entries(data.stats).forEach(([key, value]) => {
+      const el = document.getElementById("stat-" + key);
+      if (el) el.textContent = value;
+    });
+
+
+    // CATEGORY CHART
+    categoryChart.data.labels =
+      data.categories.map(item => item.service);
+
+    categoryChart.data.datasets[0].data =
+      data.categories.map(item => item.total);
+
+    categoryChart.update();
+
+
+    // SERVICE PROCESSING TIME CHART
+    if (data.service_time_data) {
+
+      serviceTimeChart.data.labels =
+        data.service_time_data.map(item => item.service);
+
+      serviceTimeChart.data.datasets[0].data =
+        data.service_time_data.map(item => item.minutes);
+
+      serviceTimeChart.update();
+
+      updateServiceInsights(data.service_time_data);
+    }
+
+
+    // ALL ANALYTICS
+    updateAnalytics(data.analytics);
+
+
+    // QUEUE TABLE
+    const body = document.getElementById("queue-rows");
+
+    // Don't replace the table while the admin is editing a dropdown.
+    const editingQueueRow =
+      body && body.contains(document.activeElement);
+
+    if (body && !editingQueueRow) {
+
+      if (!data.rows.length) {
+
+        body.innerHTML = `
+          <tr>
+            <td colspan="7">
+              <div class="empty-state">
+                No queue tokens match these filters today.
+              </div>
+            </td>
+          </tr>`;
+
+      } else {
+
+        const csrf = escapeHtml(getCookie("csrftoken"));
+
+        body.innerHTML = data.rows.map(row => {
+
+          const statusOptions = [
+            ["WAITING", "Waiting"],
+            ["SERVING", "Serving"],
+            ["COMPLETED", "Completed"],
+            ["CANCELLED", "Cancelled"]
+          ].map(([value, label]) => `
+            <option value="${value}"
+              ${row.raw_status === value ? "selected" : ""}>
+              ${label}
+            </option>
+          `).join("");
+
+
+          return `
+            <tr>
+
+              <td class="fw-bold">
+                ${escapeHtml(row.token)}
+              </td>
+
+              <td>${escapeHtml(row.student)}</td>
+
+              <td>${escapeHtml(row.service)}</td>
+
+              <td>${escapeHtml(row.created)}</td>
+
+              <td>
+                <span class="badge ${
+                  row.priority === "HIGH"
+                    ? "text-bg-danger"
+                    : "text-bg-secondary"
+                }">
+                  ${escapeHtml(row.priority)}
+                </span>
+              </td>
+
+              <td>${escapeHtml(row.status)}</td>
+
+              <td>
+                <form method="post"
+                  action="/admin-dashboard/token/${row.id}/status/"
+                  class="d-flex gap-1">
+
+                  <input type="hidden"
+                    name="csrfmiddlewaretoken"
+                    value="${csrf}">
+
+                  <select name="status"
+                    class="form-select form-select-sm">
+                    ${statusOptions}
+                  </select>
+
+                  <select name="priority"
+                    class="form-select form-select-sm">
+
+                    <option value="NORMAL"
+                      ${row.priority === "NORMAL" ? "selected" : ""}>
+                      Normal
+                    </option>
+
+                    <option value="HIGH"
+                      ${row.priority === "HIGH" ? "selected" : ""}>
+                      High
+                    </option>
+
+                  </select>
+
+                  <button class="btn btn-sm btn-outline-primary">
+                    Save
+                  </button>
+
+                </form>
+              </td>
+
+            </tr>
+          `;
+
+        }).join("");
+
+      }
+    }
+
+  } catch (error) {
+
+    console.warn("[SMARTQ] Admin live refresh failed:", error);
+
+  }
+}
+
+
+// INITIAL ANALYTICS UPDATE
+updateAnalytics(initialAnalytics);
+
+
+// AUTO REFRESH
+refreshAdminQueue();
+setInterval(refreshAdminQueue, 3000);
+
+</script>
+
+{% endblock %}
