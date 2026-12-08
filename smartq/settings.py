@@ -4,8 +4,7 @@ from dotenv import load_dotenv
 ALLOWED_HOSTS = [
     "localhost",
     "127.0.0.1",
-    "smartq-queue-management.vercel.app",
-]
+     ".vercel.app",]
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env", override=False)
