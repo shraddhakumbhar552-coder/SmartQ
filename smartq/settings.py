@@ -2,9 +2,7 @@ from pathlib import Path
 import os
 from dotenv import load_dotenv
 ALLOWED_HOSTS = [
-    "localhost",
-    "127.0.0.1",
-     ".vercel.app",
+    ".vercel.app",
     ".onrender.com",
      ]
 load_dotenv()
@@ -55,8 +53,13 @@ else:
         'NAME': os.getenv('NAME'),
         'USER': os.getenv('USER'),
         'PASSWORD': os.getenv('PASSWORD'),
-        'HOST': os.getenv('HOST', '127.0.0.1'),
-        'PORT': os.getenv('PORT', '3306'),
+        'HOST': os.getenv('HOST'),
+        'PORT': os.getenv('PORT'),
+         'OPTIONS': {
+            'ssl': {
+                'ssl': True,
+            },
+        },
     }
 }
 
