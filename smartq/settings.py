@@ -7,9 +7,9 @@ ALLOWED_HOSTS = [
      ".vercel.app",
     ".onrender.com",
      ]
-
+load_dotenv()
 BASE_DIR = Path(__file__).resolve().parent.parent
-load_dotenv(BASE_DIR / ".env", override=False)
+
 
 SECRET_KEY = os.getenv("SECRET_KEY", "dev-only-change-this-secret-key")
 DEBUG = os.getenv("DEBUG", "True").lower() == "true"
@@ -55,15 +55,8 @@ else:
         'NAME': os.getenv('NAME'),
         'USER': os.getenv('USER'),
         'PASSWORD': os.getenv('PASSWORD'),
-        'HOST': os.getenv('HOST'),  
-         'PORT': os.getenv('DB_PORT', '4000'),
-        'OPTIONS': {
-            'connect_timeout': 10,
-            'ssl': {
-                'ca': '/etc/ssl/certs/ca-certificates.crt',
-                'check_hostname': True,
-            },
-        },      
+        'HOST': os.getenv('HOST', '127.0.0.1'),
+        'PORT': os.getenv('PORT', '3306'),
     }
 }
 
